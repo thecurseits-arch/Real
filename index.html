@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>SIGNAL // LOUD CHOIR</title>
+
+<style>
+body{
+  margin:0;
+  background:black;
+  overflow:hidden;
+  cursor:pointer;
+}
+canvas{
+  display:block;
+  margin:auto;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="c" width="600" height="350"></canvas>
+
+<script>
+
+const c=document.getElementById("c");
+const ctx=c.getContext("2d");
+
+let t=0;
+
+/* ================= AUDIO ================= */
+let audioStarted=false;
+let audioCtx;
+let masterGain, lowpass, compressor;
+let voices=[];
+
+const chords=[
+  [73.42,110,146.83,174.61,220],
+  [69.30,103.83,138.59,164.81,207],
+  [65.41,98,130.81,155.56,196],
+  [61.74,92.5,123.47,146.83,185],
+  [58.27,87.31,116.54,138.59,174],
+];
+
+let chordIndex=0;
+let nextChordIndex=1;
+let transition=0;
+
+function addVoice(freq){
+
+  const osc=audioCtx.createOscillator();
+  const gain=audioCtx.createGain();
+
+  osc.type="sawtooth"; // más cuerpo
+
+  gain.gain.value=0;
+
+  // vibrato humano
+  const lfo=audioCtx.createOscillator();
+  const lfoGain=audioCtx.createGain();
+
+  lfo.frequency.value=2 + Math.random()*2;
+  lfoGain.gain.value=6;
+
+  lfo.connect(lfoGain);
+  lfoGain.connect(osc.frequency);
+
+  osc.connect(gain);
+  gain.connect(lowpass);
+
+  osc.start();
+  lfo.start();
+
+  voices.push({osc,gain,base:freq});
+}
+
+function startAudio(){
+
+  if(audioStarted) return;
+  audioStarted=true;
+
+  audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+
+  masterGain=audioCtx.createGain();
+  lowpass=audioCtx.createBiquadFilter();
+  compressor=audioCtx.createDynamicsCompressor();
+
+  lowpass.type="lowpass";
+  lowpass.frequency.value=1400;
+
+  // 🔥 compresor para que SUENE FUERTE
+  compressor.threshold.value=-30;
+  compressor.ratio.value=6;
+  compressor.attack.value=0.01;
+  compressor.release.value=0.3;
+
+  masterGain.gain.value=0.2; // 🔊 base alta
+
+  lowpass.connect(masterGain);
+  masterGain.connect(compressor);
+  compressor.connect(audioCtx.destination);
+
+  // más voces = más potencia
+  for(let i=0;i<8;i++){
+    addVoice(chords[0][i % chords[0].length]);
+  }
+}
+
+document.body.addEventListener("click",startAudio);
+
+/* ================= EYES ================= */
+let eyes={opacity:0,pulse:0};
+
+function drawEyes(intensity){
+
+  eyes.opacity+=0.003;
+  eyes.opacity=Math.min(1,eyes.opacity);
+
+  eyes.pulse+=0.03;
+
+  let open=15+Math.sin(eyes.pulse)*4;
+
+  let lx=180, rx=360, y=180;
+
+  ctx.fillStyle="rgba(255,0,0,"+(0.4*eyes.opacity)+")";
+
+  ctx.beginPath();
+  ctx.moveTo(lx,y);
+  ctx.lineTo(lx+50,y-open);
+  ctx.lineTo(lx+100,y);
+  ctx.lineTo(lx+50,y+open);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(rx,y);
+  ctx.lineTo(rx+50,y-open);
+  ctx.lineTo(rx+100,y);
+  ctx.lineTo(rx+50,y+open);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle="rgba(255,0,0,"+(eyes.opacity)+")";
+
+  let jitter=(Math.random()-0.5)*3;
+
+  ctx.beginPath();
+  ctx.arc(lx+50+jitter,y,14,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(rx+50+jitter,y,14,0,Math.PI*2);
+  ctx.fill();
+}
+
+/* ================= LOOP ================= */
+function loop(){
+
+  t++;
+
+  ctx.fillStyle="black";
+  ctx.fillRect(0,0,600,350);
+
+  let intensity=Math.min(1,t/1800);
+
+  if(t>120){
+    drawEyes(intensity);
+  }
+
+  /* ================= AUDIO ================= */
+  if(audioStarted){
+
+    // 🔊 volumen fuerte progresivo
+    masterGain.gain.value=0.2 + intensity*0.5;
+
+    lowpass.frequency.value=1400 - intensity*900;
+
+    transition+=0.003;
+
+    if(transition>=1){
+      transition=0;
+      chordIndex=nextChordIndex;
+      nextChordIndex=(nextChordIndex+1)%chords.length;
+    }
+
+    let current=chords[chordIndex];
+    let next=chords[nextChordIndex];
+
+    voices.forEach((v,i)=>{
+
+      let a=current[i % current.length];
+      let b=next[i % next.length];
+
+      let target=a + (b-a)*transition;
+
+      let drift=Math.sin(t*0.002+i)*3;
+
+      v.osc.frequency.value=target + drift;
+
+      v.gain.gain.value=0.05 + intensity*0.08;
+    });
+
+    // disonancia más agresiva
+    if(intensity>0.6){
+      voices.forEach(v=>{
+        v.osc.detune.value=(Math.random()*30)-15;
+      });
+    }
+  }
+
+  requestAnimationFrame(loop);
+}
+
+loop();
+
+</script>
+
+</body>
+</html>
